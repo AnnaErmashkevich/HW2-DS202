@@ -1,76 +1,25 @@
-from sklearn.model_selection import train_test_split
-from sklearn.linear_model import LinearRegression
-from sklearn.ensemble import RandomForestRegressor
-from sklearn.metrics import mean_squared_error, mean_absolute_error, r2_score
+from sklearn.linear_model import LogisticRegression
+from sklearn.model_selection import StratifiedKFold, cross_val_predict
 import joblib
-import numpy as np
-import pandas as pd
 
 
-def train_model(X, y, model_type='linear', stratify=False):
-    """
-    Обучение модели регрессии со стратификацией
+def train_model(X, y, save_path="model.pkl"):
+    model = LogisticRegression(max_iter=500, C=0.1)
 
-    Parameters:
-    X - признаки
-    y - целевая переменная
-    model_type - тип модели ('linear' или 'forest')
-    stratify - использовать стратификацию (только для регрессии)
-    """
-    # Если нужна стратификация, разбиваем y на группы
-    stratify_labels = None
-    if stratify:
-        stratify_labels = pd.qcut(y, q=4, labels=False)  # Разбиваем на 4 группы по квантилям
+    # 5-фолдовая стратифицированная кросс-валидация
+    cv = StratifiedKFold(n_splits=5, shuffle=True, random_state=42)
 
-    # Разделение на обучающую и тестовую выборки
-    X_train, X_test, y_train, y_test = train_test_split(
-        X, y, test_size=0.2, random_state=42, stratify=stratify_labels
-    )
+    # Предсказания на всей выборке (каждый объект предсказывается только на фолде, где он был в тесте)
+    preds = cross_val_predict(model, X, y, cv=cv)
 
-    # Выбор модели
-    if model_type == 'linear':
-        model = LinearRegression()
-    elif model_type == 'forest':
-        model = RandomForestRegressor(random_state=42)
-    else:
-        raise ValueError("model_type должен быть 'linear' или 'forest'")
+    # Для ROC AUC нужно вероятности
+    try:
+        proba = cross_val_predict(model, X, y, cv=cv, method="predict_proba")[:, 1]
+    except Exception:
+        proba = None
 
-    # Обучение модели
-    model.fit(X_train, y_train)
+    # Обучаем финальную модель на всех данных и сохраняем
+    model.fit(X, y)
+    joblib.dump(model, save_path)
 
-    # Предсказания
-    predictions = model.predict(X_test)
-
-    # Метрики
-    mse = mean_squared_error(y_test, predictions)
-    mae = mean_absolute_error(y_test, predictions)
-    rmse = np.sqrt(mse)
-    r2 = r2_score(y_test, predictions)
-
-    print(f"Оценка модели ({model_type}):")
-    print(f"  MSE: {mse:.2f}")
-    print(f"  MAE: {mae:.2f}")
-    print(f"  RMSE: {rmse:.2f}")
-    print(f"  R²: {r2:.2f}")
-
-    return model, X_test, y_test, predictions
-
-
-def save_model(model, filename):
-    """Сохранение обученной модели"""
-    joblib.dump(model, filename)
-    print(f"Модель сохранена: {filename}")
-
-
-def load_model(filename):
-    """Загрузка обученной модели"""
-    model = joblib.load(filename)
-    print(f"Модель загружена: {filename}")
-    return model
-
-
-def predict_new_data(model, new_data):
-    """Предсказание на новых данных"""
-    predictions = model.predict(new_data)
-    print(f"Сделано предсказаний: {len(predictions)}")
-    return predictions
+    return model, preds, proba
